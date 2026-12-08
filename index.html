@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Дневник калорий</title>
+  <meta name="description" content="Дневник еды и веса: калории, белки, жиры, углеводы, меню на две недели и список покупок. Работает офлайн, данные только у тебя.">
+  <meta name="theme-color" content="#0f6b4a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Калории">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">🥗</span>
+          <div>
+            <div class="brand-title">Дневник калорий</div>
+            <div class="brand-sub" id="dateLabel"></div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" id="btnInstall" type="button" title="Установить на телефон">⤓</button>
+          <button class="icon-btn" id="btnSettings" type="button" title="Настройки">⚙</button>
+        </div>
+      </div>
+      <div class="profiles" id="profileSwitch"></div>
+    </header>
+
+    <main class="main">
+      <section class="screen" id="screen-today" data-screen="today"></section>
+      <section class="screen" id="screen-menu" data-screen="menu"></section>
+      <section class="screen" id="screen-shop" data-screen="shop"></section>
+      <section class="screen" id="screen-weight" data-screen="weight"></section>
+      <section class="screen" id="screen-stats" data-screen="stats"></section>
+    </main>
+
+    <nav class="tabbar" id="tabbar" aria-label="Экраны приложения">
+      <button class="tab" data-screen="today" type="button"><span class="tab-ico">🍽</span><span>Сегодня</span></button>
+      <button class="tab" data-screen="menu" type="button"><span class="tab-ico">📋</span><span>Меню</span></button>
+      <button class="tab" data-screen="shop" type="button"><span class="tab-ico">🛒</span><span>Купить</span></button>
+      <button class="tab" data-screen="weight" type="button"><span class="tab-ico">⚖️</span><span>Вес</span></button>
+      <button class="tab" data-screen="stats" type="button"><span class="tab-ico">📊</span><span>Итоги</span></button>
+    </nav>
+  </div>
+
+  <div class="sheet" id="sheet" aria-hidden="true">
+    <div class="sheet-backdrop" data-close-sheet></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-head">
+        <button class="sheet-back" id="sheetBack" type="button" hidden>←</button>
+        <div class="sheet-title" id="sheetTitle"></div>
+        <button class="sheet-close" type="button" data-close-sheet aria-label="Закрыть">✕</button>
+      </div>
+      <div class="sheet-body" id="sheetBody"></div>
+      <div class="sheet-foot" id="sheetFoot" hidden></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/calc.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
