@@ -24,8 +24,14 @@
     return SALAD_CHOICES[0];
   }
 
-  function swapSalad(items) {
+  function saladChoiceFor(pid) {
     var ch = saladChoice();
+    if (ch.id === 'iceberg_egg_cheese' && pid === 'sa') return SALAD_CHOICES[0];
+    return ch;
+  }
+
+  function swapSalad(items, pid) {
+    var ch = saladChoiceFor(pid);
     return (items || []).map(function (item) {
       if (item.f === 'salad_cabbage') return { f: ch.id, g: ch.g };
       return item;
@@ -39,7 +45,7 @@
     MEALS.forEach(function (m) {
       var groups = meals[m.id] || [];
       if (!groups.length) return;
-      var macros = C.menuGroupMacros(swapSalad(groups[0]), st.customFoods);
+      var macros = C.menuGroupMacros(swapSalad(groups[0], pid), st.customFoods);
       total.k += macros.k;
       total.p += macros.p;
       total.f += macros.f;
@@ -196,7 +202,7 @@
     if (rem) {
       var remLeft = Math.round(prof.norm.k - totals.k);
       var remGroups = (((window.MENU[st.ui.menuWeek || 'w1'] || {})[pid] || {})[rem] || []);
-      var remGroup = swapSalad(remGroups[0] || []);
+      var remGroup = swapSalad(remGroups[0] || [], pid);
       var remDishes = remGroup.map(function (i) {
         var f = C.foodById(i.f, st.customFoods);
         return (f ? f.name : i.f) + ' ' + gramsText(i.g);
@@ -361,6 +367,9 @@
           esc(s.short) + '</button>';
       }).join('') + '</div>' +
       '<div class="tiny muted" style="margin-top:6px">Где в меню стоит капустный салат, добавится выбранный.</div>' +
+      (chosen.id === 'iceberg_egg_cheese'
+        ? '<div class="tiny muted" style="margin-top:4px">С сыром и йогуртом — молочный: Саше не подходит, у него останется капустный.</div>'
+        : '') +
       '</div>';
 
     html += '<div class="menu-note"><span>Порции · ' + esc(st.profiles[pid].name) + '</span>' +
@@ -387,7 +396,7 @@
         '<span class="meal-kcal">' + num(kcal(mealKcal.k)) + ' ккал</span></div>';
 
       groups.forEach(function (group, gi) {
-        var shown = swapSalad(group);
+        var shown = swapSalad(group, pid);
         var gk = C.menuGroupMacros(shown, st.customFoods);
         var items = shown.map(function (item) {
           var food = C.foodById(item.f, st.customFoods);
@@ -426,7 +435,7 @@
         var best = {};
         groups.forEach(function (group, gi) {
           group.forEach(function (raw) {
-            var item = swapSalad([raw])[0];
+            var item = swapSalad([raw], pid)[0];
             inAny[item.f] = true;
             if (gi === 0) inFirst[item.f] = true;
             best[item.f] = Math.max(best[item.f] || 0, item.g);
@@ -538,7 +547,8 @@
     var html = '<div class="card cook-card' + (done ? ' done' : '') + '">' +
       '<div class="cook-card-head">' +
       '<div class="cook-card-title">' + esc(d.name) +
-      (d.variant ? ' <span class="badge badge-soft">вариант</span>' : '') + '</div>' +
+      (d.variant ? ' <span class="badge badge-soft">вариант</span>' : '') +
+      (d.option ? ' <span class="badge badge-soft">на выбор</span>' : '') + '</div>' +
       cookCheckbox(d.id, week) +
       '</div>' +
       '<div class="cook-portions">' + portions.join(' + ') +
@@ -646,11 +656,45 @@
       }
     });
 
-    if (!shown) {
+    var present = {};
+    list.forEach(function (d) { present[d.id] = true; });
+
+    var visibleOptions = SALAD_CHOICES.filter(function (s) {
+      if (present[s.id]) return false;
+      var both = s.id !== 'iceberg_egg_cheese';
+      if (filter === 'sa' && !both) return false;
+      if (filter === 'common' && !both) return false;
+      return true;
+    }).map(function (s) {
+      var food = C.foodById(s.id, st.customFoods) || { id: s.id, name: s.id };
+      var both = s.id !== 'iceberg_egg_cheese';
+      return {
+        id: s.id,
+        name: food.name,
+        ks: s.g,
+        sa: both ? s.g : 0,
+        total: both ? s.g * 2 : s.g,
+        kind: both ? 'common' : 'ks',
+        unit: 'г',
+        simple: false,
+        variant: false,
+        option: true
+      };
+    });
+
+    if (visibleOptions.length) {
+      html += '<div class="cook-group-head"><b>Салаты на выбор</b><span>если захочешь другой</span></div>';
+      visibleOptions.forEach(function (d) {
+        html += cookCard(d, st, week, days);
+      });
+      html += '<p class="tiny muted" style="margin:4px 6px 0">Какой салат стоит в меню, переключается на экране «Меню» → «Салат к меню».</p>';
+    }
+
+    if (!shown && !visibleOptions.length) {
       html += '<div class="empty" style="padding:20px 10px">Здесь пока пусто. Переключи неделю или фильтр.</div>';
     }
 
-    if (shown) {
+    if (shown || visibleOptions.length) {
       html += '<button type="button" class="btn btn-block btn-ghost" data-cook-clear="1">Снять все галочки</button>';
       html += '<p class="tiny muted" style="margin:12px 6px 0">Количества — ориентир по-домашнему, на ' +
         (days === 1 ? 'один день' : 'три дня') + '. Соль и специи — по вкусу.</p>';
@@ -1503,7 +1547,7 @@
     var groups = (MENU[st.ui.menuWeek || 'w1'][st.active] || {})[meal] || [];
     var group = groups[gi];
     if (!group) return;
-    var items = swapSalad(group).map(function (item) { return { foodId: item.f, grams: item.g }; });
+    var items = swapSalad(group, st.active).map(function (item) { return { foodId: item.f, grams: item.g }; });
     var added = S.addEntries(meal, items);
     toast('Добавлено в ' + mealName(meal).toLowerCase() + ': ' + added + ' поз.');
     renderToday();
@@ -1517,7 +1561,7 @@
     MEALS.forEach(function (m) {
       var groups = meals[m.id] || [];
       if (!groups[0]) return;
-      total += S.addEntries(m.id, swapSalad(groups[0]).map(function (i) { return { foodId: i.f, grams: i.g }; }));
+      total += S.addEntries(m.id, swapSalad(groups[0], st.active).map(function (i) { return { foodId: i.f, grams: i.g }; }));
     });
     toast('Добавлен весь день: ' + total + ' поз.');
     renderToday();
@@ -1566,7 +1610,7 @@
         var remMeal = el.dataset.remAdd;
         var groups = (MENU[S.state().ui.menuWeek || 'w1'][S.state().active] || {})[remMeal] || [];
         if (groups[0]) {
-          var remItems = swapSalad(groups[0]).map(function (i) { return { foodId: i.f, grams: i.g }; });
+          var remItems = swapSalad(groups[0], S.state().active).map(function (i) { return { foodId: i.f, grams: i.g }; });
           S.addEntries(remMeal, remItems);
           toast('Добавлено в ' + mealName(remMeal).toLowerCase() + ': ' + remItems.length + ' поз.');
           render();
