@@ -80,6 +80,7 @@
       profiles: defaultProfiles(),
       days: {},
       weights: { ks: [], sa: [] },
+      cooked: {},
       shop: seedShop(),
       shopSeeded: true,
       customFoods: [],
@@ -111,6 +112,7 @@
     state.ui = Object.assign({}, base.ui, saved.ui || {});
     state.days = state.days || {};
     state.weights = state.weights || { ks: [], sa: [] };
+    state.cooked = state.cooked || {};
     state.customFoods = state.customFoods || [];
     if (!state.shop) {
       state.shop = base.shop;
@@ -377,6 +379,27 @@
     save();
   }
 
+  /* --- готовка --- */
+  function isCooked(key) {
+    return !!state().cooked[key];
+  }
+
+  function setCooked(key, value) {
+    var st = state();
+    st.cooked = st.cooked || {};
+    if (value) st.cooked[key] = true;
+    else delete st.cooked[key];
+    save();
+  }
+
+  function clearCooked(week) {
+    var st = state();
+    Object.keys(st.cooked || {}).forEach(function (key) {
+      if (key.indexOf(week + ':') === 0) delete st.cooked[key];
+    });
+    save();
+  }
+
   /* --- резервные копии --- */
   function exportJSON() {
     return JSON.stringify(state(), null, 2);
@@ -430,6 +453,9 @@
     clearShop: clearShop,
     resetShopToFile: resetShopToFile,
     addCustomFood: addCustomFood,
+    isCooked: isCooked,
+    setCooked: setCooked,
+    clearCooked: clearCooked,
     setTimes: setTimes,
     setProfile: setProfile,
     setUI: setUI,

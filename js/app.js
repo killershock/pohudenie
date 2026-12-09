@@ -6,6 +6,8 @@
   var C = window.CALC;
   var MEALS = window.MEALS;
   var MENU = window.MENU;
+  var RECIPES = window.RECIPES || {};
+  var COOK_PLAN = window.COOK_PLAN || {};
 
   var $ = function (sel, el) { return (el || document).querySelector(sel); };
   var $$ = function (sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); };
@@ -102,6 +104,12 @@
   function registerSW() {
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       navigator.serviceWorker.register('sw.js').catch(function () {});
+      var refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
     }
   }
 
@@ -109,6 +117,7 @@
     renderProfiles();
     renderToday();
     renderMenu();
+    renderCooking();
     renderShop();
     renderWeight();
     renderStats();
@@ -348,6 +357,253 @@
     html += '<p class="tiny muted" style="margin:10px 6px 0">Калории посчитаны по составу блюд и могут отличаться от реальных на 10–15%. Своё блюдо можно добавить на экране «Сегодня» → «Добавить».</p>';
 
     $('#screen-menu').innerHTML = html;
+  }
+
+  /* ---------- экран «Готовка» ---------- */
+  function cookModel(week) {
+    var st = S.state();
+    var per = { ks: {}, sa: {} };
+    var inFirst = {};
+    var inAny = {};
+    var mealsOf = {};
+
+    ['ks', 'sa'].forEach(function (pid) {
+      var data = (MENU[week] || {})[pid] || {};
+      MEALS.forEach(function (m) {
+        var groups = data[m.id] || [];
+        var best = {};
+        groups.forEach(function (group, gi) {
+          group.forEach(function (item) {
+            inAny[item.f] = true;
+            if (gi === 0) inFirst[item.f] = true;
+            best[item.f] = Math.max(best[item.f] || 0, item.g);
+            if (!mealsOf[item.f]) mealsOf[item.f] = [];
+            if (mealsOf[item.f].indexOf(m.id) === -1) mealsOf[item.f].push(m.id);
+          });
+        });
+        Object.keys(best).forEach(function (id) {
+          per[pid][id] = (per[pid][id] || 0) + best[id];
+        });
+      });
+    });
+
+    var mealOrder = {};
+    MEALS.forEach(function (m, i) { mealOrder[m.id] = i; });
+    var lastOrder = MEALS.length;
+
+    return Object.keys(inAny).map(function (id) {
+      var food = C.foodById(id, st.customFoods) || { id: id, name: id };
+      var rec = RECIPES[id];
+      var ks = per.ks[id] || 0;
+      var sa = per.sa[id] || 0;
+      var meals = mealsOf[id] || [];
+      return {
+        id: id,
+        name: food.name,
+        ks: ks,
+        sa: sa,
+        total: ks + sa,
+        kind: ks && sa ? 'common' : ks ? 'ks' : 'sa',
+        variant: !inFirst[id],
+        simple: !rec || !!rec.simple,
+        unit: (rec && rec.unit) || 'г',
+        order: meals.length ? Math.min.apply(null, meals.map(function (m) { return mealOrder[m]; })) : lastOrder
+      };
+    }).sort(function (a, b) {
+      if (a.order !== b.order) return a.order - b.order;
+      if (a.simple !== b.simple) return a.simple ? 1 : -1;
+      return a.name.localeCompare(b.name, 'ru');
+    });
+  }
+
+  function fmtCookAmount(value, unit) {
+    var v = Number(value) || 0;
+    if (unit === 'мл') {
+      var ml = v >= 100 ? Math.round(v / 50) * 50 : Math.round(v / 10) * 10;
+      return num(Math.max(10, ml)) + ' мл';
+    }
+    var g = v >= 100 ? Math.round(v / 10) * 10 : v >= 20 ? Math.round(v / 5) * 5 : Math.round(v);
+    return num(Math.max(1, g)) + ' г';
+  }
+
+  function pluralWord(n, forms) {
+    var x = Math.abs(Number(n) || 0);
+    var whole = Math.floor(x);
+    if (x - whole > 0.001) return forms[1];
+    var mod100 = whole % 100;
+    var mod10 = whole % 10;
+    if (mod100 >= 11 && mod100 <= 14) return forms[2];
+    if (mod10 === 1) return forms[0];
+    if (mod10 >= 2 && mod10 <= 4) return forms[1];
+    return forms[2];
+  }
+
+  function pieceWord(obj, n) {
+    var base = obj.pname || 'шт';
+    var forms = obj.pforms || [base, base, base];
+    return pluralWord(n, forms);
+  }
+
+  function cookIngLine(ing, totalGrams) {
+    if (ing.taste) return { name: ing.n, qty: 'по вкусу' };
+    var amount = ing.g * totalGrams / 100;
+    var unit = ing.unit || 'г';
+    var main = '';
+
+    if (ing.piece && amount / ing.piece >= 0.35) {
+      var pcs = amount / ing.piece;
+      pcs = pcs >= 2 ? Math.round(pcs) : Math.round(pcs * 2) / 2;
+      if (pcs < 0.5) pcs = 0.5;
+      main = num(pcs) + ' ' + pieceWord(ing, pcs);
+    } else if (ing.spoon && amount / ing.spoon >= 0.4) {
+      var sp = amount / ing.spoon;
+      sp = sp >= 2 ? Math.round(sp) : Math.round(sp * 2) / 2;
+      if (sp < 0.5) sp = 0.5;
+      main = num(sp) + ' ' + (ing.sname || 'ст. л.');
+    }
+
+    if (!main) return { name: ing.n, qty: fmtCookAmount(amount, unit) };
+    return { name: ing.n, qty: main + ' <small>(' + fmtCookAmount(amount, unit) + ')</small>' };
+  }
+
+  function cookCheckbox(id, week) {
+    var done = S.isCooked(week + ':' + id);
+    return '<label class="cook-check"><input type="checkbox" data-cook-toggle="' + attr(id) + '"' +
+      (done ? ' checked' : '') + '><span>готово</span></label>';
+  }
+
+  function cookCard(d, st, week, days) {
+    var rec = RECIPES[d.id] || {};
+    var unit = d.unit;
+    var total = d.total * days;
+    var done = S.isCooked(week + ':' + d.id);
+
+    var portions = [];
+    if (d.ks) portions.push(esc(st.profiles.ks.name) + ' ' + num(d.ks) + ' ' + unit);
+    if (d.sa) portions.push(esc(st.profiles.sa.name) + ' ' + num(d.sa) + ' ' + unit);
+
+    var html = '<div class="card cook-card' + (done ? ' done' : '') + '">' +
+      '<div class="cook-card-head">' +
+      '<div class="cook-card-title">' + esc(d.name) +
+      (d.variant ? ' <span class="badge badge-soft">вариант</span>' : '') + '</div>' +
+      cookCheckbox(d.id, week) +
+      '</div>' +
+      '<div class="cook-portions">' + portions.join(' + ') +
+      (days > 1 ? ' · за ' + days + ' дня' : '') +
+      ' → <b>' + num(total) + ' ' + unit + '</b></div>';
+
+    if (rec.ing) {
+      html += '<ul class="cook-ing">' + rec.ing.map(function (ing) {
+        var line = cookIngLine(ing, total);
+        return '<li><span>' + esc(line.name) + '</span><b>' + line.qty + '</b></li>';
+      }).join('') + '</ul>';
+    }
+
+    if (rec.piece && total / rec.piece >= 1.4) {
+      var pieces = Math.round(total / rec.piece);
+      html += '<div class="cook-piece">≈ ' + pieces + ' ' +
+        pieceWord(rec, pieces) + ' по ' + num(rec.piece) + ' г</div>';
+    }
+    if (rec.note) html += '<div class="cook-note">' + esc(rec.note) + '</div>';
+
+    return html + '</div>';
+  }
+
+  function cookSimpleRow(d, days) {
+    var rec = RECIPES[d.id] || {};
+    var total = d.total * days;
+    var extra = '';
+    if (rec.piece && total / rec.piece >= 1) {
+      var pieces = Math.round(total / rec.piece);
+      extra = ' · ' + pieces + ' ' + pieceWord(rec, pieces);
+    }
+    return '<div class="cook-simple-row"><span>' + esc(d.name) + '</span><b>' +
+      num(Math.round(total)) + ' ' + d.unit + extra + '</b></div>';
+  }
+
+  function renderCooking() {
+    var box = $('#screen-cook');
+    if (!box) return;
+
+    var st = S.state();
+    var week = currentWeek();
+    var filter = st.ui.cookFilter || 'all';
+    var days = Number(st.ui.cookDays) || 1;
+    var list = cookModel(week);
+    var plan = COOK_PLAN[week] || [];
+
+    var html = '<div class="segment">' +
+      Object.keys(MENU).map(function (id) {
+        return '<button type="button" class="' + (id === week ? 'active' : '') + '" data-cook-week="' + id + '">' +
+          MENU[id].title + '</button>';
+      }).join('') + '</div>';
+
+    html += '<div class="chips cook-filters">' +
+      '<button type="button" class="chip' + (filter === 'all' ? ' active' : '') + '" data-cook-filter="all">Все</button>' +
+      '<button type="button" class="chip' + (filter === 'common' ? ' active' : '') + '" data-cook-filter="common">Общие</button>' +
+      '<button type="button" class="chip' + (filter === 'ks' ? ' active' : '') + '" data-cook-filter="ks">' + esc(st.profiles.ks.name) + '</button>' +
+      '<button type="button" class="chip' + (filter === 'sa' ? ' active' : '') + '" data-cook-filter="sa">' + esc(st.profiles.sa.name) + '</button>' +
+      '</div>';
+
+    if (plan.length) {
+      html += '<details class="card cook-plan">' +
+        '<summary>План готовки на неделю · 2 захода по ~1,5 часа</summary>' +
+        plan.map(function (s) {
+          return '<div class="cook-session">' +
+            '<div class="cook-session-head"><b>' + esc(s.when) + '</b><span>' + esc(s.span) + '</span></div>' +
+            '<ul>' + s.items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' +
+            '</div>';
+        }).join('') +
+        '</details>';
+    }
+
+    html += '<div class="cook-toolbar">' +
+      '<div class="cook-title">Блюда</div>' +
+      '<span class="spacer"></span>' +
+      '<div class="segment segment-mini">' +
+      '<button type="button" class="' + (days === 1 ? 'active' : '') + '" data-cook-days="1">на 1 день</button>' +
+      '<button type="button" class="' + (days === 3 ? 'active' : '') + '" data-cook-days="3">на 3 дня</button>' +
+      '</div></div>';
+
+    var groups = [
+      { id: 'common', title: 'Общие блюда', sub: 'готовим сразу на двоих' },
+      { id: 'ks', title: 'Только ' + st.profiles.ks.name, sub: 'отдельно' },
+      { id: 'sa', title: 'Только ' + st.profiles.sa.name, sub: 'отдельно' }
+    ];
+
+    var shown = 0;
+    groups.forEach(function (g) {
+      if (filter !== 'all' && filter !== g.id) return;
+      var items = list.filter(function (d) { return d.kind === g.id; });
+      if (!items.length) return;
+      shown += items.length;
+
+      html += '<div class="cook-group-head"><b>' + esc(g.title) + '</b><span>' + esc(g.sub) + '</span></div>';
+
+      items.filter(function (d) { return !d.simple; }).forEach(function (d) {
+        html += cookCard(d, st, week, days);
+      });
+
+      var simple = items.filter(function (d) { return d.simple; });
+      if (simple.length) {
+        html += '<div class="card cook-simple">' +
+          '<div class="cook-simple-title">Без готовки</div>' +
+          simple.map(function (d) { return cookSimpleRow(d, days); }).join('') +
+          '</div>';
+      }
+    });
+
+    if (!shown) {
+      html += '<div class="empty" style="padding:20px 10px">Здесь пока пусто. Переключи неделю или фильтр.</div>';
+    }
+
+    if (shown) {
+      html += '<button type="button" class="btn btn-block btn-ghost" data-cook-clear="1">Снять все галочки</button>';
+      html += '<p class="tiny muted" style="margin:12px 6px 0">Количества — ориентир по-домашнему, на ' +
+        (days === 1 ? 'один день' : 'три дня') + '. Соль и специи — по вкусу.</p>';
+    }
+
+    box.innerHTML = html;
   }
 
   /* ---------- экран «Купить» ---------- */
@@ -1274,6 +1530,35 @@
       if ((el = e.target.closest('[data-menu-week]'))) {
         S.setUI({ menuWeek: el.dataset.menuWeek });
         renderMenu();
+        renderCooking();
+        return;
+      }
+      if ((el = e.target.closest('[data-cook-week]'))) {
+        S.setUI({ menuWeek: el.dataset.cookWeek });
+        renderMenu();
+        renderCooking();
+        return;
+      }
+      if ((el = e.target.closest('[data-cook-filter]'))) {
+        S.setUI({ cookFilter: el.dataset.cookFilter });
+        renderCooking();
+        return;
+      }
+      if ((el = e.target.closest('[data-cook-days]'))) {
+        S.setUI({ cookDays: Number(el.dataset.cookDays) || 1 });
+        renderCooking();
+        return;
+      }
+      if ((el = e.target.closest('[data-cook-toggle]'))) {
+        S.setCooked(currentWeek() + ':' + el.dataset.cookToggle, el.checked);
+        var cookCardEl = el.closest('.cook-card');
+        if (cookCardEl) cookCardEl.classList.toggle('done', el.checked);
+        return;
+      }
+      if ((el = e.target.closest('[data-cook-clear]'))) {
+        S.clearCooked(currentWeek());
+        renderCooking();
+        toast('Галочки сняты');
         return;
       }
       if ((el = e.target.closest('[data-add-group]'))) {
