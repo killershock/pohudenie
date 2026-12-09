@@ -83,6 +83,7 @@
       cooked: {},
       shop: seedShop(),
       shopSeeded: true,
+      shopVersion: 2,
       customFoods: [],
       times: { breakfast: '08:00', lunch: '13:00', snack: '16:00', dinner: '19:00' },
       ui: {
@@ -119,6 +120,17 @@
       state.shopSeeded = true;
     }
     if (state.shopSeeded !== true && state.shopSeeded !== false) state.shopSeeded = true;
+
+    if (saved.shopVersion === undefined) {
+      (root.SHOP_ADDED || []).forEach(function (item) {
+        ['w1', 'w2'].forEach(function (w) {
+          var list = state.shop[w] || (state.shop[w] = []);
+          var exists = list.some(function (x) { return x.name === item.name; });
+          if (!exists) list.push(shopItem(item));
+        });
+      });
+    }
+    state.shopVersion = 2;
     return state;
   }
 

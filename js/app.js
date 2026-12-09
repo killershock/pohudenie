@@ -9,6 +9,45 @@
   var RECIPES = window.RECIPES || {};
   var COOK_PLAN = window.COOK_PLAN || {};
 
+  var SALAD_CHOICES = [
+    { id: 'salad_cabbage', g: 150, short: 'Капустный' },
+    { id: 'iceberg_chicken_egg', g: 190, short: 'С курицей и яйцом' },
+    { id: 'iceberg_tuna', g: 200, short: 'С тунцом' },
+    { id: 'iceberg_egg_cheese', g: 190, short: 'С яйцом и сыром' }
+  ];
+
+  function saladChoice() {
+    var id = S.state().ui.saladChoice;
+    for (var i = 0; i < SALAD_CHOICES.length; i++) {
+      if (SALAD_CHOICES[i].id === id) return SALAD_CHOICES[i];
+    }
+    return SALAD_CHOICES[0];
+  }
+
+  function swapSalad(items) {
+    var ch = saladChoice();
+    return (items || []).map(function (item) {
+      if (item.f === 'salad_cabbage') return { f: ch.id, g: ch.g };
+      return item;
+    });
+  }
+
+  function menuDayWithSalad(week, pid) {
+    var st = S.state();
+    var meals = (MENU[week] || {})[pid] || {};
+    var total = C.zero();
+    MEALS.forEach(function (m) {
+      var groups = meals[m.id] || [];
+      if (!groups.length) return;
+      var macros = C.menuGroupMacros(swapSalad(groups[0]), st.customFoods);
+      total.k += macros.k;
+      total.p += macros.p;
+      total.f += macros.f;
+      total.u += macros.u;
+    });
+    return total;
+  }
+
   var $ = function (sel, el) { return (el || document).querySelector(sel); };
   var $$ = function (sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); };
 
@@ -157,7 +196,7 @@
     if (rem) {
       var remLeft = Math.round(prof.norm.k - totals.k);
       var remGroups = (((window.MENU[st.ui.menuWeek || 'w1'] || {})[pid] || {})[rem] || []);
-      var remGroup = remGroups[0] || [];
+      var remGroup = swapSalad(remGroups[0] || []);
       var remDishes = remGroup.map(function (i) {
         var f = C.foodById(i.f, st.customFoods);
         return (f ? f.name : i.f) + ' ' + gramsText(i.g);
@@ -304,13 +343,25 @@
     var pid = st.active;
     var week = currentWeek();
     var data = MENU[week];
-    var total = C.menuDayMacros(data, pid, st.customFoods);
+    var total = menuDayWithSalad(week, pid);
 
     var html = '<div class="segment" data-menu-seg>' +
       Object.keys(MENU).map(function (id) {
         return '<button type="button" class="' + (id === week ? 'active' : '') + '" data-menu-week="' + id + '">' +
           MENU[id].title + ' · ' + MENU[id].subtitle + '</button>';
       }).join('') + '</div>';
+
+    var chosen = saladChoice();
+    var chosenMacros = C.macrosOf(C.foodById(chosen.id, st.customFoods), chosen.g);
+    html += '<div class="card salad-pick">' +
+      '<div class="salad-pick-head"><b>Салат к меню</b>' +
+      '<span class="tiny muted">' + gramsText(chosen.g) + ' · ' + num(kcal(chosenMacros.k)) + ' ккал</span></div>' +
+      '<div class="chips">' + SALAD_CHOICES.map(function (s) {
+        return '<button type="button" class="chip' + (s.id === chosen.id ? ' active' : '') + '" data-salad="' + s.id + '">' +
+          esc(s.short) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="tiny muted" style="margin-top:6px">Где в меню стоит капустный салат, добавится выбранный.</div>' +
+      '</div>';
 
     html += '<div class="menu-note"><span>Порции · ' + esc(st.profiles[pid].name) + '</span>' +
       '<b>≈ ' + num(kcal(total.k)) + ' ккал за день</b></div>';
@@ -336,8 +387,9 @@
         '<span class="meal-kcal">' + num(kcal(mealKcal.k)) + ' ккал</span></div>';
 
       groups.forEach(function (group, gi) {
-        var gk = C.menuGroupMacros(group, st.customFoods);
-        var items = group.map(function (item) {
+        var shown = swapSalad(group);
+        var gk = C.menuGroupMacros(shown, st.customFoods);
+        var items = shown.map(function (item) {
           var food = C.foodById(item.f, st.customFoods);
           return esc(food ? food.name : 'Продукт') + ' — ' + gramsText(item.g);
         }).join(', ');
@@ -373,7 +425,8 @@
         var groups = data[m.id] || [];
         var best = {};
         groups.forEach(function (group, gi) {
-          group.forEach(function (item) {
+          group.forEach(function (raw) {
+            var item = swapSalad([raw])[0];
             inAny[item.f] = true;
             if (gi === 0) inFirst[item.f] = true;
             best[item.f] = Math.max(best[item.f] || 0, item.g);
@@ -1450,7 +1503,7 @@
     var groups = (MENU[st.ui.menuWeek || 'w1'][st.active] || {})[meal] || [];
     var group = groups[gi];
     if (!group) return;
-    var items = group.map(function (item) { return { foodId: item.f, grams: item.g }; });
+    var items = swapSalad(group).map(function (item) { return { foodId: item.f, grams: item.g }; });
     var added = S.addEntries(meal, items);
     toast('Добавлено в ' + mealName(meal).toLowerCase() + ': ' + added + ' поз.');
     renderToday();
@@ -1464,7 +1517,7 @@
     MEALS.forEach(function (m) {
       var groups = meals[m.id] || [];
       if (!groups[0]) return;
-      total += S.addEntries(m.id, groups[0].map(function (i) { return { foodId: i.f, grams: i.g }; }));
+      total += S.addEntries(m.id, swapSalad(groups[0]).map(function (i) { return { foodId: i.f, grams: i.g }; }));
     });
     toast('Добавлен весь день: ' + total + ' поз.');
     renderToday();
@@ -1513,8 +1566,9 @@
         var remMeal = el.dataset.remAdd;
         var groups = (MENU[S.state().ui.menuWeek || 'w1'][S.state().active] || {})[remMeal] || [];
         if (groups[0]) {
-          S.addEntries(remMeal, groups[0].map(function (i) { return { foodId: i.f, grams: i.g }; }));
-          toast('Добавлено в ' + mealName(remMeal).toLowerCase() + ': ' + groups[0].length + ' поз.');
+          var remItems = swapSalad(groups[0]).map(function (i) { return { foodId: i.f, grams: i.g }; });
+          S.addEntries(remMeal, remItems);
+          toast('Добавлено в ' + mealName(remMeal).toLowerCase() + ': ' + remItems.length + ' поз.');
           render();
         } else {
           openAdd(remMeal);
@@ -1559,6 +1613,14 @@
         S.clearCooked(currentWeek());
         renderCooking();
         toast('Галочки сняты');
+        return;
+      }
+      if ((el = e.target.closest('[data-salad]'))) {
+        S.setUI({ saladChoice: el.dataset.salad });
+        renderMenu();
+        renderCooking();
+        var picked = SALAD_CHOICES.filter(function (s) { return s.id === el.dataset.salad; })[0];
+        if (picked) toast('Салат: ' + picked.short.toLowerCase());
         return;
       }
       if ((el = e.target.closest('[data-add-group]'))) {

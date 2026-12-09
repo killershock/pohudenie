@@ -1,5 +1,5 @@
 // sw.js — офлайн-режим. Оболочка приложения берётся из кэша.
-const CACHE = 'dnevnik-kaloriy-v11';
+const CACHE = 'dnevnik-kaloriy-v12';
 const SHELL = [
   './',
   './index.html',

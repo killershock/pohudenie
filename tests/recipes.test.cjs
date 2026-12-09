@@ -61,7 +61,17 @@ Object.keys(RECIPES).forEach((id) => {
 });
 badIng.length ? fail('ингредиенты заполнены верно', badIng.slice(0, 6).join('; ')) : ok(`ингредиенты заполнены верно (${Object.keys(RECIPES).length} рецептов)`);
 
-// 4. План готовки
+// 4. Салаты с айсбергом
+const SALAD_IDS = ['iceberg_chicken_egg', 'iceberg_tuna', 'iceberg_egg_cheese'];
+const badSalads = SALAD_IDS.filter((id) => {
+  const rec = RECIPES[id];
+  const food = FOODS.find((f) => f.id === id);
+  if (!food || !rec || !rec.ing) return true;
+  return !rec.ing.some((ing) => ing.n === 'Салат айсберг');
+});
+badSalads.length ? fail('салаты с айсбергом', badSalads.join(', ')) : ok('салаты с айсбергом (3)');
+
+// 5. План готовки
 ['w1', 'w2'].forEach((week) => {
   const plan = COOK_PLAN[week];
   const goodPlan = Array.isArray(plan) && plan.length === 2 &&
@@ -69,7 +79,7 @@ badIng.length ? fail('ингредиенты заполнены верно', bad
   goodPlan ? ok(`план готовки ${week}`) : fail(`план готовки ${week}`);
 });
 
-// 5. Считаем пример: суп на двоих
+// 6. Считаем пример: суп на двоих
 const soup = RECIPES.soup_chicken;
 const total = 750;
 const chicken = soup.ing.find((i) => i.n.indexOf('Курица') === 0);
