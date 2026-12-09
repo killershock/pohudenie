@@ -1,5 +1,5 @@
 // sw.js — офлайн-режим. Оболочка приложения берётся из кэша.
-const CACHE = 'dnevnik-kaloriy-v10';
+const CACHE = 'dnevnik-kaloriy-v11';
 const SHELL = [
   './',
   './index.html',
@@ -48,7 +48,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('./index.html').then((hit) => hit || Response.error()))
+      caches.match('./index.html').then((hit) => hit || fetch(request))
     );
     return;
   }
